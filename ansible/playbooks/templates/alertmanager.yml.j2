@@ -1,5 +1,6 @@
 # Gerenciado pelo Ansible — não editar manualmente
 # Contém o token do bot (vault): o arquivo é instalado com modo 0640.
+# Also holds the healthchecks.io ping URL (vault).
 
 route:
   receiver: telegram
@@ -9,9 +10,13 @@ route:
   group_interval: 5m     # espera antes de mandar novidades de um grupo que já avisou
   repeat_interval: 12h   # reenvia se o alerta continuar disparando
   routes:
-    # Watchdog dispara sempre; vai para o dead man's switch na fase 3. Até lá, descartado.
+    # Watchdog is always firing and pings healthchecks.io (dead man's switch).
+    # If the pings stop (Prometheus, Alertmanager, LXC or internet down), healthchecks.io notifies.
     - matchers: ['alertname = Watchdog']
-      receiver: blackhole
+      receiver: deadmans-switch
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: {{ alert_watchdog_ping_interval }}  # matches the check's period on healthchecks.io
 
 receivers:
   - name: telegram
@@ -19,7 +24,10 @@ receivers:
       - bot_token: '{{ telegram_bot_token }}'
         chat_id: {{ telegram_chat_id }}
         send_resolved: true
-  - name: blackhole
+  - name: deadmans-switch
+    webhook_configs:
+      - url: '{{ healthchecks_watchdog_url }}'  # vault: anyone with the URL can ping it
+        send_resolved: false
 
 inhibit_rules:
   # se o critical está disparando, segura o warning do mesmo alerta no mesmo host

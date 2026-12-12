@@ -28,6 +28,9 @@ alert_instance_down_for: 2m
 alert_disk_warning_pct: 80
 alert_disk_critical_pct: 90
 alert_memory_pct: 90
+# Dead man's switch: how often the Watchdog pings healthchecks.io.
+# Must match the check's "Period" there; the "Grace" time is set on healthchecks.io (10 min).
+alert_watchdog_ping_interval: 5m
 
 # Blackbox exporter (pacote prometheus-blackbox-exporter do Debian), mesma LXC do Prometheus.
 blackbox_port: 9115

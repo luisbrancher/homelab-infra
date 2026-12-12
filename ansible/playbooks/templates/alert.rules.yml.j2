@@ -121,7 +121,7 @@ groups:
 
   - name: meta
     rules:
-      # Sempre ativo. Se parar de chegar no dead man's switch (fase 3), o Prometheus ou o Alertmanager caiu.
+      # Always firing. Alertmanager uses it to ping healthchecks.io; if the pings stop, something in the chain is down.
       - alert: Watchdog
         expr: vector(1)
         labels:
