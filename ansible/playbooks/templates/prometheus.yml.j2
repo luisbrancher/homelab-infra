@@ -85,6 +85,11 @@ scrape_configs:
     static_configs:
       - targets: ["{{ hostvars['forgejo']['ansible_host'] }}:9100"]
 
+  # Proxmox host (bare metal): real CPU/NVMe temps and host load, not a guest's view
+  - job_name: "proxmox"
+    static_configs:
+      - targets: ["{{ hostvars['proxmox']['ansible_host'] }}:9100"]
+
   # truenas - SNMP exporter a configurar futuramente
   # - job_name: "truenas"
   #   static_configs:
