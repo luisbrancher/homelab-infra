@@ -90,7 +90,8 @@ scrape_configs:
     static_configs:
       - targets: ["{{ hostvars['proxmox']['ansible_host'] }}:9100"]
 
-  # truenas - SNMP exporter a configurar futuramente
-  # - job_name: "truenas"
-  #   static_configs:
-  #     - targets: ["{{ hostvars['truenas']['ansible_host'] }}:9100"]
+  # TrueNAS: node exporter as a Custom App (quay.io/prometheus/node-exporter, host network), not managed here.
+  # Adds ZFS (ARC, pools) and SATA disk temps (drivetemp).
+  - job_name: "truenas"
+    static_configs:
+      - targets: ["{{ hostvars['truenas']['ansible_host'] }}:9100"]
