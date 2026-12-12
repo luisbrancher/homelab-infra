@@ -1,0 +1,26 @@
+---
+
+# Proxmox VE host (bare metal). Only what the host itself needs; guests live in proxmox.yml.
+- name: Configure Proxmox host
+  hosts: proxmox
+  # already root on the host: no sudo needed
+  become: false
+
+  pre_tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+  tasks:
+    # node exporter: real hardware metrics (CPU temps via coretemp, both NVMe, host load and memory)
+    - name: Install Node Exporter
+      ansible.builtin.apt:
+        name: prometheus-node-exporter
+        state: present
+
+    - name: Ensure Node Exporter is running and enabled on boot
+      ansible.builtin.service:
+        name: prometheus-node-exporter
+        state: started
+        enabled: true
