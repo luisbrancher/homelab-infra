@@ -183,6 +183,8 @@
         dest: /usr/local/bin/
         remote_src: true
         mode: '0755'
+      # in --check, get_url doesn't download, so the zip may not be in /tmp (e.g. after a reboot)
+      ignore_errors: "{{ ansible_check_mode }}"
       notify: Restart Loki
 
     - name: Create Loki symlink
