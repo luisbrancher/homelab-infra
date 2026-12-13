@@ -74,11 +74,14 @@
 
     - name: Copy Grafana dashboards
       ansible.builtin.copy:
-        src: files/grafana-dashboard-uptime.json
-        dest: /etc/grafana/dashboards/uptime.json
+        src: "files/grafana-dashboard-{{ item }}.json"
+        dest: "/etc/grafana/dashboards/{{ item }}.json"
         owner: root
         group: grafana
         mode: '0640'
+      loop:
+        - uptime
+        - hosts
 
     # prometheus
     - name: Install Prometheus

@@ -60,9 +60,13 @@ groups:
           summary: "{% raw %}Disco {{ $labels.mountpoint }} vai encher em menos de 24h ({{ $labels.job }}){% endraw %}"
           description: "Projeção linear do espaço livre nas últimas 6h."
 
+      # ZFS ARC is a cache the kernel counts as used but gives back on demand: count it as available,
+      # or TrueNAS sits above the threshold all the time. Hosts without ZFS add 0.
       - alert: MemoryHigh
         expr: >
-          (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100
+          (1 - (node_memory_MemAvailable_bytes
+                + (node_zfs_arc_size or 0 * node_memory_MemAvailable_bytes))
+               / node_memory_MemTotal_bytes) * 100
           > {{ alert_memory_pct }}
         for: 10m
         labels:
