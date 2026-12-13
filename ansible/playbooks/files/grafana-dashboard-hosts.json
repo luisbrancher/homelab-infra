@@ -2991,7 +2991,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Sum of what each pool's datasets reference (snapshots excluded). Own 14-day window by default (Prometheus keeps ~15 days).",
+      "description": "Sum of what each pool's datasets reference (snapshots excluded). Own 30-day window by default (Prometheus retention: 30d / 8 GB).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3131,7 +3131,7 @@
           "refId": "A"
         }
       ],
-      "timeFrom": "14d",
+      "timeFrom": "30d",
       "title": "> ZFS POOLS: USED SPACE",
       "transparent": true,
       "type": "timeseries"
