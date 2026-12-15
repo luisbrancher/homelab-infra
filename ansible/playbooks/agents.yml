@@ -1,0 +1,84 @@
+---
+
+# VM agents (125): remote work with AI coding agents (Claude Code, Orca, Antigravity CLI, GitHub Copilot CLI)
+# and access to local LLMs served by the desktop's RTX 3090 (woken up with Wake-on-LAN when needed).
+# This is the base (step 1 of the plan): packages, Tailscale with SSH, tmux and node exporter.
+# Nextcloud sync and the AI tools come later, in this same playbook.
+
+- name: Configure agents
+  hosts: agents
+  become: true
+
+  pre_tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+  tasks:
+    - name: Install base packages
+      ansible.builtin.apt:
+        name:
+          - qemu-guest-agent      # lets Proxmox read the IP and shut down cleanly (agent enabled in Terraform)
+          - git
+          - tmux
+          - curl
+          - ca-certificates
+          - build-essential       # native Node and Python modules
+          - nextcloud-desktop-cmd # nextcloudcmd, to sync the work folders (D-003/D-007)
+          - wakeonlan             # wake the desktop (RTX 3090) when needed
+        state: present
+
+    - name: Ensure qemu-guest-agent is running
+      ansible.builtin.service:
+        name: qemu-guest-agent
+        state: started
+
+    # tmux: every interactive SSH login lands in (or reattaches to) the "main" session,
+    # so a dropped phone connection does not kill what was running.
+    - name: Attach interactive SSH logins to the tmux session "main"
+      ansible.builtin.blockinfile:
+        path: "/home/{{ ansible_user }}/.bashrc"
+        marker: "# {mark} ANSIBLE tmux auto-attach"
+        block: |
+          if [[ $- == *i* ]] && [[ -n "$SSH_CONNECTION" ]] && [[ -z "$TMUX" ]] && command -v tmux >/dev/null; then
+            exec tmux new -A -s main
+          fi
+
+    # node exporter (the Prometheus target goes in monitoring.yml)
+    - name: Install Node Exporter
+      ansible.builtin.apt:
+        name: prometheus-node-exporter
+        state: present
+
+    - name: Ensure Node Exporter is running and enabled on boot
+      ansible.builtin.service:
+        name: prometheus-node-exporter
+        state: started
+        enabled: true
+
+    # tailscale with Tailscale SSH (--ssh): phone access without an SSH key on the device
+    - name: Download and run Tailscale installation script
+      ansible.builtin.shell:
+        cmd: curl -fsSL https://tailscale.com/install.sh | sh
+        creates: /usr/bin/tailscale
+
+    - name: Ensure Tailscale is running and enabled on boot
+      ansible.builtin.service:
+        name: tailscaled
+        state: started
+        enabled: true
+
+    - name: Check if already connected to the tailnet
+      ansible.builtin.command:
+        cmd: tailscale status
+      register: tailscale_status
+      changed_when: false
+      failed_when: false
+      check_mode: false # read-only, also runs under --check
+
+    - name: Connect to Tailscale with auth key
+      ansible.builtin.command:
+        cmd: tailscale up --authkey="{{ tailscale_auth_key }}" --hostname=agents --ssh
+      when: tailscale_status.rc != 0
+      no_log: true
