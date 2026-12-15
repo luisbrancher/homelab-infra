@@ -85,6 +85,11 @@ scrape_configs:
     static_configs:
       - targets: ["{{ hostvars['forgejo']['ansible_host'] }}:9100"]
 
+  # agents VM (125): AI coding agents (Claude Code, Antigravity CLI)
+  - job_name: "agents"
+    static_configs:
+      - targets: ["{{ hostvars['agents']['ansible_host'] }}:9100"]
+
   # Proxmox host (bare metal): real CPU/NVMe temps and host load, not a guest's view
   - job_name: "proxmox"
     static_configs:
