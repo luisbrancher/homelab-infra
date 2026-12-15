@@ -1,13 +1,25 @@
 ---
 
-# VM agents (125): remote work with AI coding agents (Claude Code, Orca, Antigravity CLI, GitHub Copilot CLI)
-# and access to local LLMs served by the desktop's RTX 3090 (woken up with Wake-on-LAN when needed).
-# This is the base (step 1 of the plan): packages, Tailscale with SSH, tmux and node exporter.
-# Nextcloud sync and the AI tools come later, in this same playbook.
+# VM agents (125): remote work with AI coding agents (Claude Code CLI and Antigravity CLI, in remote mode).
+# Base: packages, Tailscale with SSH, tmux and node exporter; Nextcloud mounted read-only for reference.
+# Code that agents change is cloned from Forgejo into ~/code, never written to Nextcloud.
 
 - name: Configure agents
   hosts: agents
   become: true
+
+  vars:
+    agents_user: "{{ ansible_user }}"
+    agents_home: "/home/{{ agents_user }}"
+    # Nextcloud root mounted read-only over WebDAV (rclone): agents read it, nothing goes back to the server.
+    nextcloud_url: https://nextcloud.lflab.cc
+    nextcloud_user: lfck
+    nextcloud_mount_dir: "{{ agents_home }}/Nextcloud2"
+    rclone_config_dir: "{{ agents_home }}/.config/rclone"
+    rclone_cache_max_size: 10G
+    # Large media and course archives that no agent needs are hidden from the mount.
+    # The folder list is private: agents_sync_unsynced_folders lives in the vault (no default, so a missing list
+    # fails instead of exposing everything).
 
   pre_tasks:
     - name: Update apt cache
@@ -25,7 +37,8 @@
           - curl
           - ca-certificates
           - build-essential       # native Node and Python modules
-          - nextcloud-desktop-cmd # nextcloudcmd, to sync the work folders (D-003/D-007)
+          - rclone                # read-only WebDAV mount of Nextcloud
+          - fuse3                 # FUSE for the rclone mount
           - wakeonlan             # wake the desktop (RTX 3090) when needed
         state: present
 
@@ -44,6 +57,64 @@
           if [[ $- == *i* ]] && [[ -n "$SSH_CONNECTION" ]] && [[ -z "$TMUX" ]] && command -v tmux >/dev/null; then
             exec tmux new -A -s main
           fi
+
+    # nextcloud: rclone mount --read-only as a system service running as the VM user.
+    # The app password is made in Nextcloud only for this VM; rclone wants it "obscured"
+    # (vault: nextcloud_agents_rclone_pass, from `rclone obscure -`). Still a write-capable password on the server:
+    # read-only is enforced here, on the mount.
+    - name: Create the rclone config folder
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0700'
+      loop:
+        - "{{ agents_home }}/.config"
+        - "{{ rclone_config_dir }}"
+
+    # Only when missing, and as the VM user: once mounted, chmod on the read-only mount fails, and the FUSE mount
+    # (no --allow-other) is hidden even from root, so a root "creates:" check would not see it.
+    - name: Create the mount point
+      ansible.builtin.command:
+        cmd: mkdir -m 0755 {{ nextcloud_mount_dir }}
+        creates: "{{ nextcloud_mount_dir }}"
+      become_user: "{{ agents_user }}"
+
+    - name: Write the rclone config
+      ansible.builtin.template:
+        src: templates/agents-rclone.conf.j2
+        dest: "{{ rclone_config_dir }}/rclone.conf"
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0600'
+      no_log: true
+      notify: Restart the Nextcloud mount
+
+    - name: Write the mount filter (folders hidden from the agents)
+      ansible.builtin.template:
+        src: templates/agents-nextcloud-filter.txt.j2
+        dest: "{{ rclone_config_dir }}/nextcloud-filter.txt"
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0600'
+      notify: Restart the Nextcloud mount
+
+    - name: Install the mount service
+      ansible.builtin.template:
+        src: templates/agents-nextcloud.service.j2
+        dest: /etc/systemd/system/agents-nextcloud.service
+        mode: '0644'
+      notify: Restart the Nextcloud mount
+
+    - name: Enable and start the Nextcloud mount
+      ansible.builtin.systemd:
+        name: agents-nextcloud.service
+        state: started
+        enabled: true
+        daemon_reload: true
+      # Under --check the unit file is not written, so a first check cannot find it.
+      ignore_errors: "{{ ansible_check_mode }}"
 
     # node exporter (the Prometheus target goes in monitoring.yml)
     - name: Install Node Exporter
@@ -82,3 +153,10 @@
         cmd: tailscale up --authkey="{{ tailscale_auth_key }}" --hostname=agents --ssh
       when: tailscale_status.rc != 0
       no_log: true
+
+  handlers:
+    - name: Restart the Nextcloud mount
+      ansible.builtin.systemd:
+        name: agents-nextcloud.service
+        state: restarted
+        daemon_reload: true

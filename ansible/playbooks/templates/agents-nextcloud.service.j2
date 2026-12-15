@@ -1,0 +1,26 @@
+[Unit]
+Description=Nextcloud mounted read-only for the agents (rclone)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User={{ agents_user }}
+# --read-only: agents can read everything (filter aside) and write nothing.
+# Full VFS cache: files read once stay on disk (up to the max size), so repeated reads are local.
+# Nextcloud WebDAV has no change polling: directory listings are refreshed after --dir-cache-time.
+ExecStart=/usr/bin/rclone mount nextcloud: {{ nextcloud_mount_dir }} \
+  --config {{ rclone_config_dir }}/rclone.conf \
+  --filter-from {{ rclone_config_dir }}/nextcloud-filter.txt \
+  --read-only \
+  --vfs-cache-mode full \
+  --vfs-cache-max-size {{ rclone_cache_max_size }} \
+  --vfs-cache-max-age 72h \
+  --dir-cache-time 1m \
+  --log-level NOTICE
+ExecStop=/bin/fusermount3 -uz {{ nextcloud_mount_dir }}
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
