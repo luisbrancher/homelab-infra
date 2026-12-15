@@ -17,6 +17,8 @@
     nextcloud_mount_dir: "{{ agents_home }}/Nextcloud2"
     rclone_config_dir: "{{ agents_home }}/.config/rclone"
     rclone_cache_max_size: 10G
+    # Code the agents change: clones from Forgejo, never the Nextcloud mount.
+    agents_code_dir: "{{ agents_home }}/code"
     # Large media and course archives that no agent needs are hidden from the mount.
     # The folder list is private: agents_sync_unsynced_folders lives in the vault (no default, so a missing list
     # fails instead of exposing everything).
@@ -40,6 +42,7 @@
           - rclone                # read-only WebDAV mount of Nextcloud
           - fuse3                 # FUSE for the rclone mount
           - wakeonlan             # wake the desktop (RTX 3090) when needed
+          - dbus-user-session     # per-user D-Bus for the systemd user services and the agy keyring
         state: present
 
     - name: Ensure qemu-guest-agent is running
@@ -115,6 +118,49 @@
         daemon_reload: true
       # Under --check the unit file is not written, so a first check cannot find it.
       ignore_errors: "{{ ansible_check_mode }}"
+
+    # AI coding agents, both in remote-control mode, as the VM user.
+    # Logins (claude.ai and Google) are interactive by design and done by hand once; see the comments on the units.
+    - name: Keep the VM user's systemd services running without a login (linger)
+      ansible.builtin.command:
+        cmd: loginctl enable-linger {{ agents_user }}
+        creates: "/var/lib/systemd/linger/{{ agents_user }}"
+
+    - name: Create the code folder
+      ansible.builtin.file:
+        path: "{{ agents_code_dir }}"
+        state: directory
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0755'
+
+    # Official installers; both CLIs update themselves afterwards.
+    - name: Install Claude Code and the Antigravity CLI
+      ansible.builtin.shell:
+        cmd: "curl -fsSL {{ item.url }} | bash"
+        creates: "{{ agents_home }}/.local/bin/{{ item.bin }}"
+      loop:
+        - { bin: claude, url: "https://claude.ai/install.sh" }
+        - { bin: agy, url: "https://antigravity.google/cli/install.sh" }
+      become_user: "{{ agents_user }}"
+
+    - name: Create the systemd user unit folder
+      ansible.builtin.file:
+        path: "{{ agents_home }}/.config/systemd/user"
+        state: directory
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0755'
+
+    # Installed only: enabled by hand after the first interactive run (see the unit).
+    # agy needs no unit of ours: `agy remote-control start` registers its own systemd user service.
+    - name: Install the Claude Code Remote Control user unit
+      ansible.builtin.template:
+        src: templates/claude-rc.service.j2
+        dest: "{{ agents_home }}/.config/systemd/user/claude-rc.service"
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0644'
 
     # node exporter (the Prometheus target goes in monitoring.yml)
     - name: Install Node Exporter
