@@ -1,0 +1,7 @@
+# Managed by Ansible (agents.yml)
+[nextcloud]
+type = webdav
+url = {{ nextcloud_url }}/remote.php/dav/files/{{ nextcloud_user }}/
+vendor = nextcloud
+user = {{ nextcloud_user }}
+pass = {{ nextcloud_agents_rclone_pass }}

@@ -1,0 +1,4 @@
+# Managed by Ansible (agents.yml): folders hidden from the read-only Nextcloud mount.
+{% for folder in agents_sync_unsynced_folders %}
+- /{{ folder | regex_replace('^/|/$', '') }}/**
+{% endfor %}

@@ -1,0 +1,208 @@
+---
+
+# VM agents (125): remote work with AI coding agents (Claude Code CLI and Antigravity CLI, in remote mode).
+# Base: packages, Tailscale with SSH, tmux and node exporter; Nextcloud mounted read-only for reference.
+# Code that agents change is cloned from Forgejo into ~/code, never written to Nextcloud.
+
+- name: Configure agents
+  hosts: agents
+  become: true
+
+  vars:
+    agents_user: "{{ ansible_user }}"
+    agents_home: "/home/{{ agents_user }}"
+    # Nextcloud root mounted read-only over WebDAV (rclone): agents read it, nothing goes back to the server.
+    nextcloud_url: https://nextcloud.lflab.cc
+    nextcloud_user: lfck
+    nextcloud_mount_dir: "{{ agents_home }}/Nextcloud2"
+    rclone_config_dir: "{{ agents_home }}/.config/rclone"
+    rclone_cache_max_size: 10G
+    # Code the agents change: clones from Forgejo, never the Nextcloud mount.
+    agents_code_dir: "{{ agents_home }}/code"
+    # Large media and course archives that no agent needs are hidden from the mount.
+    # The folder list is private: agents_sync_unsynced_folders lives in the vault (no default, so a missing list
+    # fails instead of exposing everything).
+
+  pre_tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+  tasks:
+    - name: Install base packages
+      ansible.builtin.apt:
+        name:
+          - qemu-guest-agent      # lets Proxmox read the IP and shut down cleanly (agent enabled in Terraform)
+          - git
+          - tmux
+          - curl
+          - ca-certificates
+          - build-essential       # native Node and Python modules
+          - rclone                # read-only WebDAV mount of Nextcloud
+          - fuse3                 # FUSE for the rclone mount
+          - wakeonlan             # wake the desktop (RTX 3090) when needed
+          - dbus-user-session     # per-user D-Bus for the systemd user services and the agy keyring
+        state: present
+
+    - name: Ensure qemu-guest-agent is running
+      ansible.builtin.service:
+        name: qemu-guest-agent
+        state: started
+
+    # tmux: every interactive SSH login lands in (or reattaches to) the "main" session,
+    # so a dropped phone connection does not kill what was running.
+    - name: Attach interactive SSH logins to the tmux session "main"
+      ansible.builtin.blockinfile:
+        path: "/home/{{ ansible_user }}/.bashrc"
+        marker: "# {mark} ANSIBLE tmux auto-attach"
+        block: |
+          if [[ $- == *i* ]] && [[ -n "$SSH_CONNECTION" ]] && [[ -z "$TMUX" ]] && command -v tmux >/dev/null; then
+            exec tmux new -A -s main
+          fi
+
+    # nextcloud: rclone mount --read-only as a system service running as the VM user.
+    # The app password is made in Nextcloud only for this VM; rclone wants it "obscured"
+    # (vault: nextcloud_agents_rclone_pass, from `rclone obscure -`). Still a write-capable password on the server:
+    # read-only is enforced here, on the mount.
+    - name: Create the rclone config folder
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0700'
+      loop:
+        - "{{ agents_home }}/.config"
+        - "{{ rclone_config_dir }}"
+
+    # Only when missing, and as the VM user: once mounted, chmod on the read-only mount fails, and the FUSE mount
+    # (no --allow-other) is hidden even from root, so a root "creates:" check would not see it.
+    - name: Create the mount point
+      ansible.builtin.command:
+        cmd: mkdir -m 0755 {{ nextcloud_mount_dir }}
+        creates: "{{ nextcloud_mount_dir }}"
+      become_user: "{{ agents_user }}"
+
+    - name: Write the rclone config
+      ansible.builtin.template:
+        src: templates/agents-rclone.conf.j2
+        dest: "{{ rclone_config_dir }}/rclone.conf"
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0600'
+      no_log: true
+      notify: Restart the Nextcloud mount
+
+    - name: Write the mount filter (folders hidden from the agents)
+      ansible.builtin.template:
+        src: templates/agents-nextcloud-filter.txt.j2
+        dest: "{{ rclone_config_dir }}/nextcloud-filter.txt"
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0600'
+      notify: Restart the Nextcloud mount
+
+    - name: Install the mount service
+      ansible.builtin.template:
+        src: templates/agents-nextcloud.service.j2
+        dest: /etc/systemd/system/agents-nextcloud.service
+        mode: '0644'
+      notify: Restart the Nextcloud mount
+
+    - name: Enable and start the Nextcloud mount
+      ansible.builtin.systemd:
+        name: agents-nextcloud.service
+        state: started
+        enabled: true
+        daemon_reload: true
+      # Under --check the unit file is not written, so a first check cannot find it.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    # AI coding agents, both in remote-control mode, as the VM user.
+    # Logins (claude.ai and Google) are interactive by design and done by hand once; see the comments on the units.
+    - name: Keep the VM user's systemd services running without a login (linger)
+      ansible.builtin.command:
+        cmd: loginctl enable-linger {{ agents_user }}
+        creates: "/var/lib/systemd/linger/{{ agents_user }}"
+
+    - name: Create the code folder
+      ansible.builtin.file:
+        path: "{{ agents_code_dir }}"
+        state: directory
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0755'
+
+    # Official installers; both CLIs update themselves afterwards.
+    - name: Install Claude Code and the Antigravity CLI
+      ansible.builtin.shell:
+        cmd: "curl -fsSL {{ item.url }} | bash"
+        creates: "{{ agents_home }}/.local/bin/{{ item.bin }}"
+      loop:
+        - { bin: claude, url: "https://claude.ai/install.sh" }
+        - { bin: agy, url: "https://antigravity.google/cli/install.sh" }
+      become_user: "{{ agents_user }}"
+
+    - name: Create the systemd user unit folder
+      ansible.builtin.file:
+        path: "{{ agents_home }}/.config/systemd/user"
+        state: directory
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0755'
+
+    # Installed only: enabled by hand after the first interactive run (see the unit).
+    # agy needs no unit of ours: `agy remote-control start` registers its own systemd user service.
+    - name: Install the Claude Code Remote Control user unit
+      ansible.builtin.template:
+        src: templates/claude-rc.service.j2
+        dest: "{{ agents_home }}/.config/systemd/user/claude-rc.service"
+        owner: "{{ agents_user }}"
+        group: "{{ agents_user }}"
+        mode: '0644'
+
+    # node exporter (the Prometheus target goes in monitoring.yml)
+    - name: Install Node Exporter
+      ansible.builtin.apt:
+        name: prometheus-node-exporter
+        state: present
+
+    - name: Ensure Node Exporter is running and enabled on boot
+      ansible.builtin.service:
+        name: prometheus-node-exporter
+        state: started
+        enabled: true
+
+    # tailscale with Tailscale SSH (--ssh): phone access without an SSH key on the device
+    - name: Download and run Tailscale installation script
+      ansible.builtin.shell:
+        cmd: curl -fsSL https://tailscale.com/install.sh | sh
+        creates: /usr/bin/tailscale
+
+    - name: Ensure Tailscale is running and enabled on boot
+      ansible.builtin.service:
+        name: tailscaled
+        state: started
+        enabled: true
+
+    - name: Check if already connected to the tailnet
+      ansible.builtin.command:
+        cmd: tailscale status
+      register: tailscale_status
+      changed_when: false
+      failed_when: false
+      check_mode: false # read-only, also runs under --check
+
+    - name: Connect to Tailscale with auth key
+      ansible.builtin.command:
+        cmd: tailscale up --authkey="{{ tailscale_auth_key }}" --hostname=agents --ssh
+      when: tailscale_status.rc != 0
+      no_log: true
+
+  handlers:
+    - name: Restart the Nextcloud mount
+      ansible.builtin.systemd:
+        name: agents-nextcloud.service
+        state: restarted
+        daemon_reload: true

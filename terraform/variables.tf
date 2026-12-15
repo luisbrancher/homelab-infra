@@ -34,6 +34,12 @@ variable "k3s_server" {
   default     = "k3s-node"
 }
 
+variable "agents_server" {
+  description = "Nome da VM de trabalho remoto com agentes de IA"
+  type        = string
+  default     = "agents"
+}
+
 variable "forgejo_server" {
   description = "Hostname da LXC do Forgejo"
   type        = string
@@ -86,5 +92,5 @@ variable "storage_pool" {
 variable "media_storage_pool" {
   description = "Storage pool para media do Jellyfin"
   type        = string
-  default = "media-ssd"  
+  default     = "media-ssd"
 }

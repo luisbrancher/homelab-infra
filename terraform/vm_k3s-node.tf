@@ -12,8 +12,11 @@ resource "proxmox_virtual_environment_vm" "k3s_node" {
     type  = "host"
   }
 
+  # Ballooning: up to 16 GB, Proxmox can reclaim down to 10 GB when the host runs short (above ~80% RAM).
+  # Usage inside the guest was ~6.4 GB (40%) on 2026-12-14; 10 GB leaves room for Immich ML and Jellyfin spikes.
   memory {
     dedicated = 16384
+    floating  = 10240
   }
 
   disk {

@@ -1,0 +1,19 @@
+# Managed by Ansible (agents.yml): Claude Code Remote Control in server mode, for claude.ai/code and the Claude app.
+# Before enabling, once, by hand in a terminal on the VM (the first run asks questions and needs a TTY):
+#   claude auth login                          # claude.ai account (Remote Control does not take API keys or setup-token)
+#   cd {{ agents_code_dir }} && claude remote-control --name agents   # answer "Enable Remote Control?" and the trust prompt, then Ctrl-C
+#   systemctl --user daemon-reload && systemctl --user enable --now claude-rc
+[Unit]
+Description=Claude Code Remote Control (server mode)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory={{ agents_code_dir }}
+ExecStart={{ agents_home }}/.local/bin/claude remote-control --name agents
+# The server exits after ~10 min without network; come back on its own.
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
