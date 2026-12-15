@@ -1,10 +1,3 @@
-# VM 125 was created by hand on 2026-12-14 while HCP Terraform was down (qm clone of template 9000).
-# This block adopts it into the state on the next apply; remove it once the import is done.
-import {
-  to = proxmox_virtual_environment_vm.agents
-  id = "pve/125"
-}
-
 resource "proxmox_virtual_environment_vm" "agents" {
   name      = var.agents_server
   node_name = var.proxmox_node
