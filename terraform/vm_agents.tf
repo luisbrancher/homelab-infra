@@ -12,8 +12,10 @@ resource "proxmox_virtual_environment_vm" "agents" {
     type  = "host"
   }
 
+  # Ballooning: up to 8 GB, but Proxmox can reclaim down to 4 GB when the host runs short (above ~80% RAM).
   memory {
     dedicated = 8192
+    floating  = 4096
   }
 
   agent {
