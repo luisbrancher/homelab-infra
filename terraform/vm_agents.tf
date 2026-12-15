@@ -2,6 +2,8 @@ resource "proxmox_virtual_environment_vm" "agents" {
   name      = var.agents_server
   node_name = var.proxmox_node
   vm_id     = 125
+  # Proxmox keeps tags sorted: listed in that order so the plan stays clean.
+  tags = ["agent", "terraform"]
 
   clone {
     vm_id = var.vm_template_id
