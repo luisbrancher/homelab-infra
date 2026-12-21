@@ -1911,7 +1911,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Main NIC of each host: eth0 (VMs, LXCs, pi4), nic0 (Proxmox), enp3s0 (TrueNAS).",
+      "description": "Main NIC of each host: eth0 (VMs, LXCs, pi4), enp3s0 (Proxmox), enp4s0 (TrueNAS). Summed per host, so the old onboard NICs (nic0, enp3s0) keep their history.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2132,7 +2132,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "8 * rate(node_network_receive_bytes_total{job=~\"$job\",device=~\"eth0|nic0|enp3s0\"}[$__rate_interval])",
+          "expr": "8 * sum by (job) (rate(node_network_receive_bytes_total{job=~\"$job\",device=~\"eth0|nic0|enp3s0|enp4s0\"}[$__rate_interval]))",
           "legendFormat": "{{job}} rx",
           "refId": "A"
         },
@@ -2141,7 +2141,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "8 * rate(node_network_transmit_bytes_total{job=~\"$job\",device=~\"eth0|nic0|enp3s0\"}[$__rate_interval])",
+          "expr": "8 * sum by (job) (rate(node_network_transmit_bytes_total{job=~\"$job\",device=~\"eth0|nic0|enp3s0|enp4s0\"}[$__rate_interval]))",
           "legendFormat": "{{job}} tx",
           "refId": "B"
         }
