@@ -1,0 +1,27 @@
+[Unit]
+Description=Nextcloud folder %i mounted read-write for the agents (rclone)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User={{ agents_user }}
+# The exception to the read-only mount: one Nextcloud folder (%i) the agents may change, at ~/%i.
+# What they write goes back to Nextcloud and on to the PC. Editing the same file on the PC and here at the same
+# time can end in a Nextcloud conflict copy.
+# --vfs-cache-mode full: writes land in the local cache and are uploaded --vfs-write-back after the file is closed.
+ExecStart=/usr/bin/rclone mount nextcloud:%i {{ agents_home }}/%i \
+  --config {{ rclone_config_dir }}/rclone.conf \
+  --vfs-cache-mode full \
+  --vfs-cache-max-size {{ rclone_cache_max_size }} \
+  --vfs-cache-max-age 72h \
+  --vfs-write-back 5s \
+  --dir-cache-time 1m \
+  --cache-dir {{ agents_home }}/.cache/rclone-rw-%i \
+  --log-level NOTICE
+ExecStop=/bin/fusermount3 -uz {{ agents_home }}/%i
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

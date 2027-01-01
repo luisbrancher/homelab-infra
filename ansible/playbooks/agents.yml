@@ -2,7 +2,8 @@
 
 # VM agents (125): remote work with AI coding agents (Claude Code CLI and Antigravity CLI, in remote mode).
 # Base: packages, Tailscale with SSH, tmux and node exporter; Nextcloud mounted read-only for reference.
-# Code that agents change is cloned from Forgejo into ~/code, never written to Nextcloud.
+# Code that agents change is cloned from Forgejo into ~/code. The only Nextcloud writes are the folders in
+# nextcloud_rw_folders, each mounted read-write at ~/<folder>.
 
 - name: Configure agents
   hosts: agents
@@ -17,6 +18,9 @@
     nextcloud_mount_dir: "{{ agents_home }}/Nextcloud2"
     rclone_config_dir: "{{ agents_home }}/.config/rclone"
     rclone_cache_max_size: 10G
+    # The exception: top-level Nextcloud folders the agents may change, each mounted read-write at ~/<folder>
+    # (agents-nextcloud-rw@<folder>) and hidden from the read-only mount. No git repos here: those stay in ~/code.
+    # The list is private too: nextcloud_rw_folders lives in the vault (no default; a missing list fails the run).
     # Code the agents change: clones from Forgejo, never the Nextcloud mount.
     agents_code_dir: "{{ agents_home }}/code"
     # Large media and course archives that no agent needs are hidden from the mount.
@@ -92,7 +96,9 @@
         group: "{{ agents_user }}"
         mode: '0600'
       no_log: true
-      notify: Restart the Nextcloud mount
+      notify:
+        - Restart the Nextcloud mount
+        - Restart the read-write mounts
 
     - name: Write the mount filter (folders hidden from the agents)
       ansible.builtin.template:
@@ -117,6 +123,30 @@
         enabled: true
         daemon_reload: true
       # Under --check the unit file is not written, so a first check cannot find it.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    # Read-write folders (nextcloud_rw_folders): same remote and password, one mount per folder.
+    - name: Create the read-write mount points
+      ansible.builtin.command:
+        cmd: mkdir -m 0755 {{ agents_home }}/{{ item }}
+        creates: "{{ agents_home }}/{{ item }}"
+      loop: "{{ nextcloud_rw_folders }}"
+      become_user: "{{ agents_user }}"
+
+    - name: Install the read-write mount service
+      ansible.builtin.template:
+        src: templates/agents-nextcloud-rw@.service.j2
+        dest: /etc/systemd/system/agents-nextcloud-rw@.service
+        mode: '0644'
+      notify: Restart the read-write mounts
+
+    - name: Enable and start the read-write mounts
+      ansible.builtin.systemd:
+        name: "agents-nextcloud-rw@{{ item }}.service"
+        state: started
+        enabled: true
+        daemon_reload: true
+      loop: "{{ nextcloud_rw_folders }}"
       ignore_errors: "{{ ansible_check_mode }}"
 
     # AI coding agents, both in remote-control mode, as the VM user.
@@ -206,3 +236,10 @@
         name: agents-nextcloud.service
         state: restarted
         daemon_reload: true
+
+    - name: Restart the read-write mounts
+      ansible.builtin.systemd:
+        name: "agents-nextcloud-rw@{{ item }}.service"
+        state: restarted
+        daemon_reload: true
+      loop: "{{ nextcloud_rw_folders }}"
