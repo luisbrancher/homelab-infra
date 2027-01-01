@@ -2,3 +2,7 @@
 {% for folder in agents_sync_unsynced_folders %}
 - /{{ folder | regex_replace('^/|/$', '') }}/**
 {% endfor %}
+# Read-write folders have their own mount at ~/<folder> (agents-nextcloud-rw@): hidden here, so each has one path.
+{% for folder in nextcloud_rw_folders %}
+- /{{ folder }}/**
+{% endfor %}
